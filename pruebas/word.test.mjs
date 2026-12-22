@@ -49,6 +49,25 @@ test("el prompt «Interconsulta» es el del proyecto y la app pide los Word en s
   assert.match(html, /const NOTA_WORD = /);
 });
 
+// Los prompts que trae la app
+const PROMPTS = JSON.parse(fs.readFileSync(RAIZ_APP + "index.html", "utf8").match(/^const P = (\{.*\});$/m)[1]);
+test("interconsulta: el prompt trae todas las secciones que cita y las 5 filas de Televascular", () => {
+  const citadas = new Set([...PROMPTS.ic.matchAll(/§(\d(?:\.\d)?)/g)].map(m => m[1]));
+  for (const s of citadas) assert.match(PROMPTS.ic, new RegExp("^#{2,3} " + s.replace(".", "\\.") + "[. ]", "m"), "falta la sección " + s);
+  assert.equal((PROMPTS.ic.match(/^```/gm) || []).length % 2, 0, "un bloque de código quedó sin cerrar");
+  const tv = PROMPTS.ic.slice(PROMPTS.ic.indexOf("### 5.2"), PROMPTS.ic.indexOf("### 5.3"));
+  const filas = [...tv.matchAll(/^\d\. \*\*([^:*]+):\*\*/gm)].map(m => m[1]);
+  assert.deepEqual(filas, ["Identificación", "Edad", "Antecedentes", "Imágenes", "Médico Solicitante"]);
+});
+
+test("medicamentos: no pide un diagrama que la app no puede dibujar, lo avisa, y trae las señales de alarma que cita", () => {
+  assert.doesNotMatch(PROMPTS.med, /jeringas_insulina|matplotlib|CÓMO MEDIR MI INSULINA/);
+  assert.match(PROMPTS.med, /La hoja NO incluye el diagrama de la jeringa/);
+  const bib = PROMPTS.med.slice(PROMPTS.med.indexOf("## BIBLIOTECA DE ALARMAS"));
+  for (const s of ["Corazón y presión", "Pulmones", "Azúcar"]) assert.match(bib, new RegExp("^### " + s + "$", "m"), s);
+  assert.match(bib, /Azúcar baja grave/); assert.match(bib, /Azúcar alta grave/);
+});
+
 const AJ_IC = Object.assign({}, AJ_CLAUDE, {tarea: "ic"});
 const responderWord = () => ({status: 200, json: {content: [{type: "text", text: RESPUESTA}], stop_reason: "end_turn"}});
 
