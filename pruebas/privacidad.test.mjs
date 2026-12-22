@@ -182,7 +182,7 @@ test("aviso de privacidad: se abre desde el pie y desde Ajustes, con el marco le
   await pg.click("#pieAutoPrivacidad");
   assert.equal(await pg.isVisible("#privacidad"), true);
   const t = await pg.textContent("#privacidad");
-  for (const x of ["Ley 21.719", "Ley 19.628", "Ley 20.584", "Estados Unidos", "Requiere revisión", "no es asesoría legal"]) assert.ok(t.includes(x), x);
+  for (const x of ["Ley 21.719", "15 de octubre de 2027", "Ley 21.855", "Ley 19.628", "Ley 20.584", "Estados Unidos", "Requiere revisión", "no es asesoría legal"]) assert.ok(t.includes(x), x);
   await pg.click("#pvCerrar");
   assert.equal(await pg.isVisible("#privacidad"), false);
   await pg.click("#btnAjustes"); await pg.click("#ajPrivacidad");
@@ -278,7 +278,7 @@ test("respaldo de las medidas: configuración, cifrado, autoprueba del anonimiza
   // El aviso de privacidad muestra versión, fecha y el responsable configurado
   await pg.click("#ajPrivacidad");
   const av = await pg.textContent("#privacidad");
-  assert.match(av, /Versión 2\.1 del 6 de noviembre de 2026/);
+  assert.match(av, /Versión 2\.2 del 21 de diciembre de 2026/);
   assert.ok(av.includes("CESFAM de prueba") && av.includes("delegado@ejemplo.cl") && av.includes("Decisiones automatizadas"));
   assert.deepEqual(pg.errores, []);
   await pg.context().close();
