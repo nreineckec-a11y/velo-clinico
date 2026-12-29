@@ -134,7 +134,8 @@ Médico tratante: Radiólogo de turno
 Paciente: Femenina de 45 años`;
   const avisos = Anon.revisar(Anon.analizar(t, {})).map(a => a.tipo + ":" + a.texto);
   assert.ok(avisos.includes("NOMBRE:X10MARITA ÑANCUP1L"), avisos.join(" · "));
-  assert.ok(avisos.includes("FECHA:1934"), avisos.join(" · "));
+  // (el año suelto tras su rótulo se oculta desde la primera pasada)
+  assert.ok([...Anon.analizar(t, {}).dets].some(d => d.tipo === "FECHA" && t.slice(d.s, d.e) === "1934"));
   assert.ok(avisos.includes("CORREO:xio arroba gmail"), avisos.join(" · "));
   assert.ok(!avisos.some(a => a.includes("Femenina") || a.includes("Radiólogo")), avisos.join(" · "));
 });

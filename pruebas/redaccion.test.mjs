@@ -195,8 +195,8 @@ test("un rótulo largo mal leído («Subespeciahdad») tras un campo vacío no p
   const campos = t => [...Anon.revisar(Anon.analizar(t, {foto: true}), null, {foto: true})].map(a => a.texto);
   assert.deepEqual(campos("Registrado por   :   Subespeciahdad"), []);
   assert.deepEqual(campos("Registrado por   :   Subespecialidad"), []);
-  // Un apellido de verdad sigue contando
-  assert.deepEqual(campos("Registrado por   :   Trecahuel"), ["Trecahuel"]);
+  // Un apellido de verdad se oculta desde la primera pasada
+  assert.deepEqual([...Anon.analizar("Registrado por   :   Trecahuel", {foto: true}).dets].map(d => d.tipo + ":" + d.clave), ["NOMBRE:trecahuel"]);
 });
 
 test("un espacio grande seguido de un rótulo conocido corta el valor aunque falten los dos puntos", () => {
