@@ -365,6 +365,7 @@ th{font-weight:600; color:var(--muted); font-size:12px; text-transform:uppercase
       <option value="no">No avisar</option>
     </select>
     <p class="nota">El aviso muestra la medida de la foto (el ancho de los bordes de las letras, en píxeles: más alto, más borrosa). Si te avisa de fotos que se leen bien, elige «Poco sensible».</p>
+    <label class="check"><input type="checkbox" id="ajRecortes"><span><b>Mandar como imagen lo que no se leyó bien</b><br><span class="nota">Si el lector no entiende un resultado, la IA recibe solo esa línea como imagen. Las líneas con datos del paciente, o que no se puede comprobar que no los traen, no se mandan.</span></span></label>
     <label class="check"><input type="checkbox" id="ajParalelo"><span><b>Lectura en paralelo</b><br><span class="nota" id="ajParaleloNota"></span></span></label>
     <label class="check"><input type="checkbox" id="ajCamaraInicio"><span><b>Abrir la cámara al iniciar la app</b><br><span class="nota">Al tocar el ícono de Velo en la pantalla de inicio, la cámara queda lista para fotografiar (al volver a la app desde otra, no). También abre la cámara la dirección de la app terminada en «?camara».</span></span></label>
     <label class="lbl" for="ajProv">Proveedor</label>
@@ -488,7 +489,7 @@ th{font-weight:600; color:var(--muted); font-size:12px; text-transform:uppercase
     <p class="nota" id="pvVersion"></p>
     <p><b>Quién es responsable.</b> Los datos de tus pacientes los trata el prestador: el establecimiento donde atiendes (en un CESFAM municipal, la municipalidad o corporación de la que depende) es el responsable del tratamiento, y tú los tratas por él. Velo Clínico es una herramienta que usas para hacerlo; no tiene servidores ni cuentas propias y nadie más que tú ve lo que procesas en ella.<span id="pvResp"></span></p>
     <p><b>Qué pasa en este dispositivo.</b> El texto, las fotos y los PDF se leen y anonimizan aquí. Nombres, RUT, teléfonos, correos, direcciones, folios, códigos de acceso y la fecha de nacimiento se reemplazan por marcadores ([NOMBRE_1], [RUT_1]…) o por la edad. Antes de enviar, un validador independiente vuelve a revisar el texto; si encuentra un dato que no puede ocultar, el caso queda en «Requiere revisión» y no sale.</p>
-    <p><b>Qué sale y a quién.</b> Solo el texto anonimizado y el prompt (en el modo manual con Claude, también los recortes de imagen con los datos tapados en negro). Va únicamente al proveedor de IA que eliges en Ajustes (Anthropic, OpenAI o Google), cuyos servidores están fuera de Chile, principalmente en Estados Unidos; o, con «Compartir», a la app que tú elijas. La relación entre los marcadores y los datos reales nunca sale del dispositivo: la IA no puede revertirla.</p>
+    <p><b>Qué sale y a quién.</b> Solo el texto anonimizado y el prompt (en el modo manual con Claude, también los recortes de imagen con los datos tapados en negro; en el modo automático, si está encendido en Ajustes, las líneas de resultados que el lector no entendió, como imagen: solo esa línea, si se reconoce como clínica y una segunda lectura no encuentra datos personales). Va únicamente al proveedor de IA que eliges en Ajustes (Anthropic, OpenAI o Google), cuyos servidores están fuera de Chile, principalmente en Estados Unidos; o, con «Compartir», a la app que tú elijas. La relación entre los marcadores y los datos reales nunca sale del dispositivo: la IA no puede revertirla.</p>
     <p><b>Decisiones automatizadas.</b> No hay: la IA redacta un borrador (transcripción, interconsulta, ficha) y el médico lo revisa, lo corrige y decide. Ninguna respuesta se incorpora a la ficha ni produce efectos en el paciente sin esa revisión.</p>
     <p><b>Qué queda aquí y por cuánto tiempo.</b> Cada caso (lo enviado, la respuesta y los datos reales para mostrarla) se guarda cifrado en este dispositivo, con una llave que no se puede exportar, y se borra solo según el plazo de Ajustes (24 horas por omisión), o cuando tocas «Borrar». Las fotos originales se borran al anonimizarlas, salvo que elijas conservarlas; las de un caso en «Requiere revisión» se guardan cifradas hasta pasarlo al modo manual, borrarlo o que venza el plazo. El registro de envíos guarda solo fecha, modo, destino, prompt y cuántos datos de cada tipo se ocultaron: ningún nombre, RUT, texto ni valor clínico. No hay analítica, cookies de terceros ni otros envíos.</p>
     <p><b>Lo que la app no puede garantizar.</b> La anonimización automática reduce el riesgo, pero no lo elimina: el lector de fotos puede leer mal un dato y un relato libre puede traer detalles que identifiquen a alguien (un cargo único, un hecho conocido). Revisa lo que envías, en especial en el modo automático.</p>
@@ -3493,6 +3494,98 @@ function elegirGiro(puntajes){
   return mejor && puntajes[mejor] >= 25 && puntajes[mejor] >= 1.6 * (puntajes[0] || 0) + 10 ? mejor * 90 : 0;
 }
 
+/* ---------- líneas que el lector no entendió: se mandan como imagen, solo si son clínicas ---------- */
+// Lo que el lector no entiende tampoco lo puede anonimizar: un renglón ilegible podría ser un nombre. Por eso una línea
+// solo se ofrece como recorte si trae, bien leído, algo que la identifica como un resultado (un examen o una unidad), y
+// nunca si hay un rótulo o un dato de identificación. Las frases sueltas no se ofrecen: en una prueba, el borde del
+// recorte alcanzó a mostrar el comienzo de un apellido.
+const RX_ROTULO_ID = /paciente|pcte|nombre|apellido|\br\.?\s?u\.?\s?[tn]\b|pasaporte|cedula|nacim|nac\b|domicilio|direccion|comuna|telefono|\bfonos?\b|celular|movil|correo|e-?mail|@|ficha|folio|episodio|orden\b|peticion|codigo|acceso|medic[oa]|doctor|\bdra?\b|\bint\b|enfermer|tecnolog|\btm\b|\btens\b|matron|bioquimic[oa]\s*:|valida|informado|analista|firma|solicit|usuari|registrad|responsable|tratante|apoderad|tutor|madre|padre|\bhij[oa]|espos[oa]|acompan|cuidador|\bcama\b|\bsala\b|\bsr[a]?\b|\bdon\b|\bdona\b/;
+const RX_UNIDAD_CLINICA = /^\(?(?:[%‰]|\S*(?:mg|g|ug|µg|μg|mcg|ng|pg|ui|u|mui|uui|µui|meq|mmol|umol|mm|cel|ml|x10\S*)\/\S+|\/mm3|\/ul|\/campo|x10\S*|fl|pg|mg|ml|mmhg|lpm|rpm|kg|cm|mm|seg)\)?$/iu;
+// palabras: todo lo leído en la página ([{texto, conf, caja}]); texto: la lectura que se envía; cajas: los recuadros de
+// datos personales (zonasATapar); g: la imagen leída (gris, W×H). Devuelve {filas: [{caja, ultima}], retenidas}:
+// ultima es la última palabra de la fila (tras ella va el marcador) y retenidas, las líneas dudosas que no se ofrecen.
+function filasDudosas(palabras, texto, cajas, g, W, H){
+  const F = filasOcr(texto, 0), hm = F.hMed || 20, porFila = new Map(), filas = []; let retenidas = 0;
+  for (const p of F.pals){ if (!porFila.has(p.fi)) porFila.set(p.fi, []); porFila.get(p.fi).push(p); }
+  const conf = p => p.conf == null ? 100 : p.conf, letras = t => (t.match(/\p{L}/gu) || []).length;
+  for (const pals of porFila.values()){
+    const ws = pals.map(p => ({p, t: F.texto.slice(p.s, p.e)})).filter(w => /[\p{L}\p{N}%]/u.test(w.t)); if (!ws.length) continue;
+    // Palabras a distinta altura: en una foto inclinada, el valor puede ser de otra línea (los triglicéridos con el valor
+    // de otro examen). Sin una fila bien alineada no hay recorte
+    const cy = w => (w.p.caja.y0 + w.p.caja.y1) / 2; let chueca = ws.some((w, i) => i > 0 && Math.abs(cy(w) - cy(ws[i - 1])) > 0.35 * hm);
+    const y0 = Math.min(...ws.map(w => w.p.caja.y0)), y1 = Math.max(...ws.map(w => w.p.caja.y1)), h = Math.min(y1 - y0, hm * 1.6);
+    const x0 = Math.min(...ws.map(w => w.p.caja.x0)); let x1 = Math.max(...ws.map(w => w.p.caja.x1));
+    const ancla = ws.some(w => conf(w.p) >= 65 && (w.t.split(/[^\p{L}\p{N}]+/u).some(z => MEDIDAS.has(plegar(z)) && z.length > 1) || RX_UNIDAD_CLINICA.test(w.t)));
+    const cifra = w => /\d/.test(w.t) && !/\/\p{L}/u.test(w.t),   // ("9/dL" es una unidad mal leída)
+      malas = ws.filter(w => cifra(w) ? conf(w.p) < 65 : letras(w.t) >= 3 && conf(w.p) < 45);
+    // Tinta sin leer dentro de la fila (el valor que el lector se saltó); hasta el borde si no se leyó ninguna cifra
+    const conNumero = ws.some(w => cifra(w) && conf(w.p) >= 65);
+    const xf = conNumero ? x1 : Math.min(W, x1 + 25 * hm);
+    let sinLeer = false, xTinta = x1, sumaY = 0, nY = 0;
+    if (ancla && g){
+      let racha = 0, hueco = 0;
+      // (tinta: bastante más oscuro que el papel de esa franja; lo borroso queda gris, no negro)
+      const hist = new Uint32Array(256); let tot = 0, ac = 0, papel = 255;
+      for (let y = Math.max(0, Math.floor(y0)); y < Math.min(H, y1); y++) for (let x = Math.max(0, Math.floor(x0)); x < xf; x += 2){ hist[g[y * W + x | 0]]++; tot++; }
+      for (let v = 0; v < 256; v++){ ac += hist[v]; if (ac >= 0.75 * tot){ papel = v; break; } }
+      const umbral = papel - 45;
+      for (let x = Math.max(0, Math.floor(x0)); x < xf; x++){
+        let n = 0;
+        if (!ws.some(w => x >= w.p.caja.x0 - 0.3 * hm && x <= w.p.caja.x1 + 0.3 * hm)) for (let y = Math.max(0, Math.floor(y0)); y < Math.min(H, y1); y++) if (g[y * W + x] < umbral) n++;
+        if (n >= 3) for (let y = Math.max(0, Math.floor(y0 - 0.6 * hm)); y < Math.min(H, y1 + 0.6 * hm); y++) if (g[y * W + x] < umbral){ sumaY += y; nY++; }
+        if (n >= 3){ racha++; hueco = 0; if (racha >= 0.9 * hm){ sinLeer = true; xTinta = Math.max(xTinta, x + 1); } }
+        else if (++hueco > 0.5 * hm) racha = 0;
+      }
+    }
+    if (!malas.length && !sinLeer) continue;
+    if (sinLeer && Math.abs(sumaY / nY - ws.reduce((a, w) => a + cy(w), 0) / ws.length) > 0.3 * hm) chueca = true;
+    if (!ancla){ if (malas.some(cifra)) retenidas++; continue; }
+    if (chueca){ retenidas++; continue; }
+    // En una fila larga (una frase con resultados), algo sin leer que no sea una cifra podría ser un nombre
+    if (ws.length > 8 && (sinLeer || ws.some(w => !cifra(w) && letras(w.t) >= 3 && conf(w.p) < 60))){ retenidas++; continue; }
+    // Todo lo que se leyó en esa franja, por cualquiera de las lecturas
+    const enFranja = c => Math.min(c.y1, y1) - Math.max(c.y0, y0) > 0.3 * Math.min(h, c.y1 - c.y0);
+    const linea = F.texto.slice(pals[0].s, pals[pals.length - 1].e), todo = linea + " " + (palabras || []).filter(p => enFranja(p.caja)).map(p => p.texto).join(" ");
+    if (RX_ROTULO_ID.test(plegar(todo)) || (cajas || []).some(c => enFranja(c)) || lineaConDatos(linea)){ retenidas++; continue; }
+    x1 = Math.max(x1, xTinta);
+    filas.push({caja: {x0, y0, x1, y1}, ultima: ws[ws.length - 1].p.caja});
+  }
+  // Borde con aire, sin entrar en la línea vecina
+  for (const f of filas){
+    const c = f.caja, m = 0.4 * hm; let a = c.y0 - m, b = c.y1 + m;
+    for (const p of F.pals){
+      const d = p.caja; if (d.x1 < c.x0 || d.x0 > c.x1) continue;
+      if (d.y1 <= c.y0 + 0.3 * hm) a = Math.max(a, Math.min(c.y0, (d.y1 + c.y0) / 2)); else if (d.y0 >= c.y1 - 0.3 * hm) b = Math.min(b, Math.max(c.y1, (d.y0 + c.y1) / 2));
+    }
+    f.corte = {x0: Math.max(0, Math.floor(c.x0 - hm)), y0: Math.max(0, Math.floor(a)), x1: Math.min(W, Math.ceil(c.x1 + hm)), y1: Math.min(H, Math.ceil(b))};
+  }
+  return {filas, retenidas};
+}
+// ¿Una línea leída trae algo que el anonimizador ocultaría?
+function lineaConDatos(t){
+  const r = analizar(t, {foto: true});
+  return r.dets.length > 0 || revisar(r, null, {foto: true}).length > 0 || validar(t, {codigos: true}).length > 0;
+}
+// El recorte de una fila, con lo que no es de ella (palabras de otras líneas que asoman) en blanco
+function recorteDeFila(f, otras, g, W){
+  const k = f.corte, w = k.x1 - k.x0, h = k.y1 - k.y0, out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) out.set(g.subarray((y + k.y0) * W + k.x0, (y + k.y0) * W + k.x1), y * w);
+  for (const p of otras || []){
+    const c = p.caja, cy = (c.y0 + c.y1) / 2;
+    if (cy > f.caja.y0 && cy < f.caja.y1) continue;
+    for (let y = Math.max(0, Math.floor(c.y0) - k.y0); y < Math.min(h, Math.ceil(c.y1) - k.y0); y++){
+      if (y + k.y0 >= f.caja.y0 && y + k.y0 <= f.caja.y1) continue;
+      for (let x = Math.max(0, Math.floor(c.x0) - k.x0); x < Math.min(w, Math.ceil(c.x1) - k.x0); x++) out[y * w + x] = 255;
+    }
+  }
+  return {w, h, g: out};
+}
+// Segunda revisión: lo que se lee en el recorte mismo, a otra escala. entidades: las de todo el caso (entidadesDe)
+function recorteSeguro(palabras, entidades){
+  const bien = (palabras || []).filter(p => p.conf == null || p.conf >= 30), t = filasOcr(bien, 0).texto;
+  return !RX_ROTULO_ID.test(plegar(t)) && !lineaConDatos(t) && !coincidencias(bien, entidades || [], {parcial: true}).some(m => !m.trozo || m.largo >= 5);
+}
+
 /* ---------- autoprueba: casos FICTICIOS para comprobar en el propio dispositivo que el anonimizador funciona ---------- */
 // (14 quinquies d) de la Ley 21.719: verificar regularmente la eficacia de las medidas). Son los formatos de las fugas
 // reales reportadas (pruebas/fugas.test.mjs) y algunos documentos sintéticos; ningún dato es real.
@@ -3530,7 +3623,7 @@ function autoprueba(){
   return {total: AUTOPRUEBA.length, fallas};
 }
 
-root.Anon = {calidadLectura, lecturaPobre, lecturaDudosa, elegirGiro, analizar, construir, restaurar, revisar, validar, proteger, protegerAuto, nombresDe, dvRut, pendienteTexto, filasOcr, zonasATapar, margenesCajas, codigosEnImagen, analizarHoja, detectarHoja, contornoHoja, blanquearFuera, curvaContraste, homografia, aplicarH, tamanoCuad, rectificar, lecturaDeHoja, contornoCaja, ajustarAltoPalabras, unirLecturas, reducir, entidadesDe, coincidencias, distancia, fusionarCajas, dentroCuad, agrandarCuad, aplanarLuz, blanquearFondo, pendienteEn, enderezar, cajaOriginal, textoItemsPdf, leerDocx, plegar, cuentaDigitos, normalizarRut, esCodigo, LISTA_BLANCA, AUTOPRUEBA, autoprueba, leerXlsx, bloquesWord, crearDocx, entradasZip, camposPlantilla, textoPlantilla, rellenarPlantilla, idCampo, nitidez, borrarLineas, RX_WORD_INI, RX_WORD_FIN, TIPOS, ETIQUETA, OPC_DEF};
+root.Anon = {filasDudosas, recorteDeFila, recorteSeguro, calidadLectura, lecturaPobre, lecturaDudosa, elegirGiro, analizar, construir, restaurar, revisar, validar, proteger, protegerAuto, nombresDe, dvRut, pendienteTexto, filasOcr, zonasATapar, margenesCajas, codigosEnImagen, analizarHoja, detectarHoja, contornoHoja, blanquearFuera, curvaContraste, homografia, aplicarH, tamanoCuad, rectificar, lecturaDeHoja, contornoCaja, ajustarAltoPalabras, unirLecturas, reducir, entidadesDe, coincidencias, distancia, fusionarCajas, dentroCuad, agrandarCuad, aplanarLuz, blanquearFondo, pendienteEn, enderezar, cajaOriginal, textoItemsPdf, leerDocx, plegar, cuentaDigitos, normalizarRut, esCodigo, LISTA_BLANCA, AUTOPRUEBA, autoprueba, leerXlsx, bloquesWord, crearDocx, entradasZip, camposPlantilla, textoPlantilla, rellenarPlantilla, idCampo, nitidez, borrarLineas, RX_WORD_INI, RX_WORD_FIN, TIPOS, ETIQUETA, OPC_DEF};
 })(typeof window !== "undefined" ? window : globalThis);
 </script>
 <script>
@@ -4325,11 +4418,21 @@ async function leerVarias(blob, blob2, modos, lecturas, extra){
 // El texto de una sola lectura, en renglones (para enviarlo: la unión de lecturas repite las palabras dudosas)
 // (lectura.texto: el modo del lector para ese texto; si no se leyó ya con ese modo, se lee una vez más)
 // Devuelve {texto, calidad}: la calidad de esa lectura (Anon.calidadLectura) dice si la página se leyó bien
-async function textoDeUnaLectura(lecturas, modo, blob, blob2, pendiente){
+// recortes: {hacer(ws)} marca en el texto las líneas que se mandarán como imagen (ver filasDudosas)
+async function textoDeUnaLectura(lecturas, modo, blob, blob2, pendiente, recortes){
   const ws = lecturas[modo] || await leerImagen(await lectorPara(0), modo.endsWith("+") ? (blob2 || blob) : blob, modo.replace("+", ""));
-  const bien = ws.filter(p => p.conf == null || p.conf >= 30);
+  const bien = ws.filter(p => p.conf == null || p.conf >= 30).concat(recortes ? recortes(ws) : []);
   if (window.__velo) (window.__velo.palabrasTexto = window.__velo.palabrasTexto || []).push(bien);   // solo en las pruebas automáticas
   return {texto: Anon.filasOcr(bien, pendiente == null ? Anon.pendienteTexto(bien) : pendiente).texto, calidad: Anon.calidadLectura(ws)};
+}
+// Prepara los recortes de una página: devuelve la función que recibe la lectura del texto y entrega los marcadores
+function recortador(salida, palabras, cajas, g, W, H){
+  return ws => {
+    const r = Anon.filasDudosas(palabras, ws, cajas, g, W, H), otras = palabras.concat(ws);
+    salida.retenidas = r.retenidas;
+    salida.lista = r.filas.slice(0, MAX_RECORTES).map((f, i) => Object.assign({id: i + 1}, Anon.recorteDeFila(f, otras, g, W)));
+    return salida.lista.map((x, i) => { const c = r.filas[i].ultima, h = c.y1 - c.y0; return {texto: "[RECORTE_" + x.id + "]", conf: 100, linea: ws.find(p => p.caja === c).linea, caja: {x0: c.x1 + h, x1: c.x1 + 6 * h, y0: c.y0, y1: c.y1}}; });
+  };
 }
 // Lee una imagen: si hay hoja, la lee enderezada; si no, tal cual. Devuelve palabras y recuadros en coordenadas del lienzo.
 async function leerHoja(fuente, lienzo, q, paso, opc, mascara, lectura){
@@ -4339,7 +4442,6 @@ async function leerHoja(fuente, lienzo, q, paso, opc, mascara, lectura){
     try {
       const L = await imagenParaLeer(fuente, q, paso, mascara, lectura), lecturas = {};
       let palabras = Anon.ajustarAltoPalabras(await leerVarias(L.blob, L.blob2, lectura && lectura.modos, lecturas, modoTexto), L.gris, L.W, L.H, L.paso);
-      const leido = modoTexto ? await textoDeUnaLectura(lecturas, modoTexto, L.blob, L.blob2, 0) : null, texto = leido && leido.texto;
       // "Palabras" de poca confianza fuera del papel: la textura de la alfombra o de la mesa junto a la orilla.
       // No son texto: no se tapan ni cuentan para decidir si el encabezado se leyó mal.
       if (mascara !== false && fuente.casco) palabras = palabras.filter(p => {
@@ -4348,7 +4450,8 @@ async function leerHoja(fuente, lienzo, q, paso, opc, mascara, lectura){
         return dentroPoligono({x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2}, fuente.casco);
       });
       const calidadTodo = Anon.calidadLectura(palabras);
-      const zt = Anon.zonasATapar(palabras, 0, opc);
+      const zt = Anon.zonasATapar(palabras, 0, opc), rec = {lista: [], retenidas: 0};
+      const leido = modoTexto ? await textoDeUnaLectura(lecturas, modoTexto, L.blob, L.blob2, 0, lectura.recortes ? recortador(rec, palabras, zt.cajas, L.gris, L.W, L.H) : null) : null, texto = leido && leido.texto;
       // Los recuadros de un mismo dato se juntan donde el renglón ya está derecho; en la foto siguen su curva
       const cajas = Anon.fusionarCajas(zt.cajas).map(c => {
         const poli = Anon.contornoCaja(c, L.aPunto), xs = poli.map(p => p.x), ys = poli.map(p => p.y);
@@ -4363,7 +4466,7 @@ async function leerHoja(fuente, lienzo, q, paso, opc, mascara, lectura){
         const m = margenes[i];
         const poli = Anon.contornoCaja({x0: p.caja.x0 - m.izq, x1: p.caja.x1 + m.der, y0: p.caja.y0 - m.arriba, y1: p.caja.y1 + m.abajo}, L.aPunto);
         return {texto: p.texto, conf: p.conf, caja: L.aLienzo(p.caja), poli};
-      }), analisis: zt.res, texto, calidad: leido ? leido.calidad : calidadTodo};
+      }), analisis: zt.res, texto, recortes: rec.lista, retenidas: rec.retenidas, calidad: leido ? leido.calidad : calidadTodo};
     } catch(err){ if (/tardó/.test(String(err && err.message))) throw err; }
   }
   // Sin hoja reconocible (o si falló lo anterior): se lee la imagen completa tal cual. Para el texto del modo
@@ -4378,12 +4481,14 @@ async function leerHoja(fuente, lienzo, q, paso, opc, mascara, lectura){
   if (!imagen) throw new Error("no se pudo preparar la imagen");
   const lecturas = {}, palabras = await leerVarias(imagen, null, lectura && lectura.modos, lecturas, modoTexto);
   const zt = Anon.zonasATapar(palabras, null, opc);
-  const leido = modoTexto ? await textoDeUnaLectura(lecturas, modoTexto, imagen, null, null) : null, texto = leido && leido.texto;
+  const rec = {lista: [], retenidas: 0};
+  const hacer = modoTexto && lectura.recortes ? recortador(rec, palabras, zt.cajas, grisDe(lienzo.getContext("2d", {willReadFrequently: true}), lienzo.width, lienzo.height), lienzo.width, lienzo.height) : null;
+  const leido = modoTexto ? await textoDeUnaLectura(lecturas, modoTexto, imagen, null, null, hacer) : null, texto = leido && leido.texto;
   const hs = palabras.map(p => p.caja.y1 - p.caja.y0).sort((a, b) => a - b), margenes = Anon.margenesCajas(palabras, hs[hs.length >> 1] || 20);
   return {cajas: Anon.fusionarCajas(zt.cajas), palabras: palabras.map((p, i) => {
     const m = margenes[i], c = p.caja, x0 = c.x0 - m.izq, x1 = c.x1 + m.der, y0 = c.y0 - m.arriba, y1 = c.y1 + m.abajo;
     return Object.assign({}, p, {poli: [{x: x0, y: y0}, {x: x1, y: y0}, {x: x1, y: y1}, {x: x0, y: y1}]});
-  }), analisis: zt.res, completa: true, texto, calidad: leido ? leido.calidad : Anon.calidadLectura(palabras)};
+  }), analisis: zt.res, completa: true, texto, recortes: rec.lista, retenidas: rec.retenidas, calidad: leido ? leido.calidad : Anon.calidadLectura(palabras)};
 }
 // Dónde está la hoja en la imagen: sus bordes (para recortar y corregir la perspectiva), el alto de sus renglones y cómo
 // se curvan. Solo píxeles, sin leer. cuad: el cuadrilátero de la hoja, o null si llena la foto (se usa entera)
@@ -5214,7 +5319,7 @@ const bloqueoInst = via => viaPermitida(via) ? null : "Modo institucional: «" +
 const LS_AJ = "velo_ajustes";
 const ajustesBase = () => ({auto: true, prov: enMarco ? "claude-app" : "compartir", modelos: {}, claves: {}, recordar: true, tarea: "exam",
   avisar: true, plazoBorrado: 24, conservarFotos: false, camaraAlIniciar: false, fechasSinRotulo: "edad", usos: {},
-  inst: false, vias: [], responsable: "", contacto: "", nitidez: "media", porTarea: true, paralelo: null});
+  inst: false, vias: [], responsable: "", contacto: "", nitidez: "media", recortes: true, porTarea: true, paralelo: null});
 function leerAjustes(){
   let g = null;
   try { g = JSON.parse(localStorage.getItem(LS_AJ) || "null"); } catch(e){}
@@ -5227,7 +5332,7 @@ function leerAjustes(){
   if (a.tarea && !TAREAS.some(t => t.id === a.tarea)) a.tarea = null;
   a.auto = a.auto !== false; a.avisar = a.avisar !== false; a.conservarFotos = a.conservarFotos === true; a.camaraAlIniciar = a.camaraAlIniciar === true;
   if (!["alta", "media", "baja", "no"].includes(a.nitidez)) a.nitidez = "media";
-  a.porTarea = a.porTarea !== false;
+  a.porTarea = a.porTarea !== false; a.recortes = a.recortes !== false;
   if (a.paralelo !== true && a.paralelo !== false) a.paralelo = null;   // (null: lo decide la app según el dispositivo)
   if (![0, 1, 24, 168].includes(a.plazoBorrado)) a.plazoBorrado = 24;
   a.inst = a.inst === true; a.vias = Array.isArray(a.vias) ? a.vias.filter(v => VIAS[v]) : [];
@@ -5272,7 +5377,7 @@ function pintarAjustes(){
     $("ajClave").value = claveDe(p); $("ajClave").placeholder = P.clavePh;
     $("ajClaveLink").href = P.claveUrl; $("ajRecordar").checked = aj.recordar;
   }
-  $("ajFechas").value = aj.fechasSinRotulo; $("ajAvisar").checked = aj.avisar; $("ajPlazo").value = String(aj.plazoBorrado); $("ajFotos").checked = aj.conservarFotos;
+  $("ajFechas").value = aj.fechasSinRotulo; $("ajAvisar").checked = aj.avisar; $("ajPlazo").value = String(aj.plazoBorrado); $("ajFotos").checked = aj.conservarFotos; $("ajRecortes").checked = aj.recortes;
   pintarAvisoProv();
   $("ajResp").value = aj.responsable; $("ajContacto").value = aj.contacto; $("ajNitidez").value = aj.nitidez;
   $("ajInst").checked = aj.inst; $("ajInstVias").hidden = !aj.inst;
@@ -5290,8 +5395,8 @@ function cerrarAjustes(){ $("ajustes").hidden = true; document.body.classList.re
 $("btnAjustes").addEventListener("click", abrirAjustes);
 // Aviso de privacidad (desde Ajustes o desde el pie de la página), con su versión y fecha y el responsable que se
 // configuró en Ajustes (Ley 21.719, art. 14 ter a, b y c)
-const VERSION_APP = "velo-v24";
-const AVISO = {version: "2.1", fecha: "6 de noviembre de 2026"};
+const VERSION_APP = "velo-v25";
+const AVISO = {version: "2.3", fecha: "29 de diciembre de 2026"};
 function abrirPrivacidad(){
   $("pvVersion").textContent = "Versión " + AVISO.version + " del " + AVISO.fecha + " · " + VERSION_APP;
   $("pvResp").textContent = aj.responsable ? " Responsable configurado en esta app: " + aj.responsable + "." : " (Puedes escribir el nombre del responsable en Ajustes.)";
@@ -5512,7 +5617,7 @@ async function textoRespaldo(){
   L.push("2. MEDIDAS TÉCNICAS",
     "- Seudonimización en el dispositivo: nombres, RUT, teléfonos, correos, direcciones, folios, códigos de acceso y fecha de nacimiento pasan a marcadores o a la edad; la tabla de marcadores no sale del dispositivo.",
     "- Validador independiente antes de cada envío: si encuentra un dato que no puede ocultar, el caso queda en «Requiere revisión» y no sale.",
-    "- Minimización: solo sale el texto seudonimizado y el prompt (en el modo manual con Claude, también recortes de imagen con los datos tapados).",
+    "- Minimización: solo sale el texto seudonimizado y el prompt (en el modo manual con Claude, también recortes de imagen con los datos tapados). Líneas ilegibles como imagen en el modo automático: " + (aj.recortes ? "activo" : "inactivo") + " (solo líneas de resultados, con segunda lectura de comprobación).",
     "- Sin servidores propios, cuentas, analítica ni registros en la consola; la política de seguridad de la página solo permite conectarse a las APIs de Anthropic, OpenAI y Google.",
     "- Conservación limitada: borrado automático y borrado inmediato desde Ajustes.",
     "- Revisión humana: la IA redacta borradores; el médico revisa y decide (sin decisiones automatizadas).",
@@ -5563,6 +5668,7 @@ $("ajCamaraInicio").addEventListener("change", () => { aj.camaraAlIniciar = $("a
 $("ajFechas").addEventListener("change", () => { aj.fechasSinRotulo = $("ajFechas").value; guardarAjustes(); analizar(); });
 $("ajAvisar").addEventListener("change", () => { aj.avisar = $("ajAvisar").checked; guardarAjustes(); pedirPermisoAvisos(); });
 $("ajPlazo").addEventListener("change", () => { aj.plazoBorrado = +$("ajPlazo").value; guardarAjustes(); limpiarVencidos(); });
+$("ajRecortes").addEventListener("change", () => { aj.recortes = $("ajRecortes").checked; guardarAjustes(); });
 $("ajFotos").addEventListener("change", () => { aj.conservarFotos = $("ajFotos").checked; guardarAjustes(); });
 $("ajBorrarCasos").addEventListener("click", () => {
   const b = $("ajBorrarCasos");
@@ -5604,14 +5710,15 @@ function aplicarModo(){
 
 /* ===================== envío a la IA elegida ===================== */
 // Con la clave API del propio médico: la consulta va directo del teléfono al proveedor, sin servidores intermedios
-async function viaAPI(prov, texto, signal, tarea){
+async function viaAPI(prov, texto, signal, tarea, recortes){
+  const imgs = await Promise.all((recortes || []).map(aBase64));
   const key = claveDe(prov), P = PROV[prov];
   if (!key) throw {mensaje: "Falta la clave API de " + P.corto + ". Agrégala en Ajustes y toca «Reintentar».", final: true};
   const modelo = modeloPara(prov, tarea);
   let url, init, extraer;
   if (prov === "claude"){
     const headers = {"content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true"};
-    const body = {model: modelo, max_tokens: 16000, messages: [{role: "user", content: texto}]};
+    const body = {model: modelo, max_tokens: 16000, messages: [{role: "user", content: imgs.length ? imgs.map(data => ({type: "image", source: {type: "base64", media_type: "image/jpeg", data}})).concat({type: "text", text: texto}) : texto}]};
     // El esfuerzo del prompt (Ajustes → «Elegir el modelo según el prompt»); si no, alto (en Opus 5.5 el valor por
     // omisión es medio)
     if (/^claude-(?:opus|sonnet|fable|haiku)-5/.test(modelo)) body.output_config = {effort: conPerfil(prov) ? perfilDe(tarea).esfuerzo : "high"};
@@ -5626,7 +5733,7 @@ async function viaAPI(prov, texto, signal, tarea){
     };
   } else if (prov === "openai"){
     url = "https://api.openai.com/v1/chat/completions";
-    init = {method: "POST", headers: {"content-type": "application/json", "authorization": "Bearer " + key}, body: JSON.stringify({model: modelo, messages: [{role: "user", content: texto}]})};
+    init = {method: "POST", headers: {"content-type": "application/json", "authorization": "Bearer " + key}, body: JSON.stringify({model: modelo, messages: [{role: "user", content: imgs.length ? [{type: "text", text: texto}].concat(imgs.map(d => ({type: "image_url", image_url: {url: "data:image/jpeg;base64," + d}}))) : texto}]})};
     extraer = j => {
       const c = j.choices && j.choices[0], m = c && c.message;
       let t = m && m.content;
@@ -5635,7 +5742,7 @@ async function viaAPI(prov, texto, signal, tarea){
     };
   } else {
     url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(modelo) + ":generateContent";
-    init = {method: "POST", headers: {"content-type": "application/json", "x-goog-api-key": key}, body: JSON.stringify({contents: [{role: "user", parts: [{text: texto}]}]})};
+    init = {method: "POST", headers: {"content-type": "application/json", "x-goog-api-key": key}, body: JSON.stringify({contents: [{role: "user", parts: [{text: texto}].concat(imgs.map(data => ({inline_data: {mime_type: "image/jpeg", data}})))}]})};
     extraer = j => {
       const c = j.candidates && j.candidates[0];
       const t = c && c.content && (c.content.parts || []).map(p => p.text || "").join("").trim();
@@ -5675,17 +5782,26 @@ function mensajeApi(prov, st, j){
 // Un solo mensaje con el caso; devuelve {texto, truncado}. Si no hay respuesta en 10 minutos (una conexión que iOS
 // dejó colgada al bloquear el teléfono), cuenta como error de red y se reintenta
 const ESPERA_RESPUESTA = 10 * 60 * 1000;
-async function enviarIA(prov, texto, tarea){
+async function enviarIA(prov, texto, tarea, recortes){
+  // (si esta vía no acepta imágenes, o rechaza estas, va solo el texto, sin los marcadores)
+  if (recortes && recortes.length){
+    if (admiteRecortes(prov)) try { return await enviarConReloj(prov, texto, tarea, recortes); }
+    catch(err){ if (!err || !err.imagen) throw err; }
+    return Object.assign(await enviarConReloj(prov, sinRecortes(texto), tarea, []), {sinImagenes: true});
+  }
+  return enviarConReloj(prov, texto, tarea, []);
+}
+async function enviarConReloj(prov, texto, tarea, recortes){
   const ctl = new AbortController(), reloj = setTimeout(() => ctl.abort(), (window.__velo && window.__velo.esperaRespuesta) || ESPERA_RESPUESTA);
-  try { return await enviarUna(prov, texto, ctl.signal, tarea); }
+  try { return await enviarUna(prov, texto, ctl.signal, tarea, recortes); }
   catch(err){ if (err && err.name === "AbortError") throw {mensaje: PROV[prov].corto + " no respondió a tiempo.", red: true}; throw err; }
   finally { clearTimeout(reloj); }
 }
-async function enviarUna(prov, texto, signal, tarea){
-  if (prov !== "claude-app") return viaAPI(prov, texto, signal, tarea);
+async function enviarUna(prov, texto, signal, tarea, recortes){
+  if (prov !== "claude-app") return viaAPI(prov, texto, signal, tarea, recortes);
   if (!sampleFn) throw {mensaje: "Claude con tu cuenta solo funciona dentro de la app de Claude. Ábrela ahí o elige otro proveedor en Ajustes.", final: true};
-  try { return await viaCuenta([{rol: "user", texto}], [], signal, () => {}, tarea); }
-  catch(err){ if (err && err.code === "cancelled") throw Object.assign(new Error("tiempo"), {name: "AbortError"}); throw {mensaje: mensajeError(err), red: err && ["rate_limited"].includes(err.code), final: !(err && err.code === "rate_limited")}; }
+  try { return await viaCuenta([{rol: "user", texto}], recortes.slice(0, sampleMax), signal, () => {}, tarea); }
+  catch(err){ if (err && err.code === "cancelled") throw Object.assign(new Error("tiempo"), {name: "AbortError"}); throw {mensaje: mensajeError(err), imagen: !!err && ["images_unavailable", "image_rejected"].includes(err.code), red: err && ["rate_limited"].includes(err.code), final: !(err && err.code === "rate_limited")}; }
 }
 
 /* ===================== modo automático: foto → texto → anonimizado → validado → enviado ===================== */
@@ -5699,9 +5815,9 @@ const NOTA_BAJA_RES = " Algunas páginas venían de un PDF escaneado con poca re
 const notaDudosas = (ds, total) => !ds || !ds.length ? "" : " El lector tuvo poca confianza al leer " + (total === 1 ? "la página" : ds.length === 1 ? "la página " + ds[0] : "las páginas " + listaY(ds)) +
   ": ahí puede haber palabras y cifras mal leídas o faltantes. Transcribe lo que esté y marca con «(?)» lo dudoso o incoherente; no lo corrijas en silencio ni lo completes.";
 const listaY = l => l.length > 1 ? l.slice(0, -1).join(", ") + " y " + l[l.length - 1] : String(l[0] || "");
-function mensajeAuto(salida, tareaId, directa, escrito, bajas, dudosas, total){
+function mensajeAuto(salida, tareaId, directa, escrito, bajas, dudosas, total, recortes){
   const t = TAREAS.find(x => x.id === tareaId);
-  return (escrito ? NOTA_AUTO_ESCRITO : NOTA_AUTO) + (bajas ? NOTA_BAJA_RES : "") + notaDudosas(dudosas, total) + (directa ? NOTA_SIN_ARCHIVOS : "") + NOTA_WORD +
+  return (escrito ? NOTA_AUTO_ESCRITO : recortes ? NOTA_AUTO.replace(" No se adjuntan imágenes.", "") : NOTA_AUTO) + (bajas ? NOTA_BAJA_RES : "") + notaDudosas(dudosas, total) + (recortes ? NOTA_RECORTES : "") + (directa ? NOTA_SIN_ARCHIVOS : "") + NOTA_WORD +
     "\n\n=== PREFERENCIAS GENERALES DEL MÉDICO ===\n" + P.preferencias.trim() +
     (t ? "\n\n=== INSTRUCCIONES DEL PROYECTO «" + t.nombre.toUpperCase() + "» ===\n" + P[t.id].trim() + textoArchivosProyecto(t) : "") +
     "\n\n=== TEXTO DEL MÉDICO ===\n" + salida;
@@ -5712,15 +5828,70 @@ const ESTADO_CASO = {capturando: "Capturando", procesando: "Procesando", enviado
   listo: "Listo", revision: "Requiere revisión", error: "Error"};
 const TERMINADOS = ["compartir", "compartido", "listo", "revision", "error"];
 
+/* ---------- recortes: las líneas clínicas que el lector no entendió, como imagen ---------- */
+const NOTA_RECORTES = " RECORTES: donde el lector no leyó bien una línea, el texto trae un marcador [RECORTE_1], [RECORTE_2]… y se adjunta solo esa línea como imagen, con el mismo número. Para esas líneas vale lo que ves en la imagen, no el texto. Si tampoco ahí se entiende, márcalo con «(?)». No escribas los marcadores [RECORTE_n] en tu respuesta.";
+const RX_RECORTE = /[ \t]*\[\s*RECORTE[\s_]*(\d+)\s*\]/g, MAX_RECORTES = 60;
+const sinRecortes = t => String(t || "").replace(NOTA_RECORTES, "").replace(RX_RECORTE, "");
+const compartirArchivos = () => { try { return !!(navigator.canShare && navigator.canShare({files: [new File(["x"], "a.txt", {type: "text/plain"}), new File(["x"], "a.jpg", {type: "image/jpeg"})]})); } catch(e){ return false; } };
+// ¿Se pueden mandar recortes por esta vía?
+const admiteRecortes = prov => aj.recortes && (prov === "claude-app" ? !!sampleFn && sampleImg : prov === "compartir" ? compartirArchivos() : true);
+function lienzoGris(r, escala){
+  const a = document.createElement("canvas"); a.width = r.w; a.height = r.h;
+  const x = a.getContext("2d"), id = x.createImageData(r.w, r.h);
+  for (let i = 0, j = 0; i < r.g.length; i++, j += 4){ id.data[j] = id.data[j + 1] = id.data[j + 2] = r.g[i]; id.data[j + 3] = 255; }
+  x.putImageData(id, 0, 0);
+  if (escala === 1) return a;
+  const b = document.createElement("canvas"); b.width = Math.round(r.w * escala); b.height = Math.round(r.h * escala);
+  const y = b.getContext("2d"); y.imageSmoothingQuality = "high"; y.drawImage(a, 0, 0, b.width, b.height); a.width = a.height = 0;
+  return b;
+}
+// Cada recorte se lee de nuevo (a otra escala) antes de aceptarlo; el que muestre algo parecido a un dato se descarta
+async function revisarRecortes(lista, entidades){
+  const ok = [];
+  for (const r of lista){
+    try {
+      const c = lienzoGris(r, 1.35), m = document.createElement("canvas"); m.width = c.width + 60; m.height = c.height + 60;
+      const x = m.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, m.width, m.height); x.drawImage(c, 30, 30);
+      const b = await lienzoABlob(m, "image/png"); m.width = m.height = c.width = c.height = 0;
+      if (b && Anon.recorteSeguro(await leerImagen(await lectorPara(0), b, "6"), entidades)) ok.push(r);
+    } catch(e){}
+  }
+  return ok;
+}
+// Los recortes, uno bajo otro con su número, en una o más imágenes
+async function armarRecortes(lista){
+  const hojas = []; let h = null;
+  for (const [i, r] of lista.entries()){
+    if (!h || h.alto + r.h + 24 > 1500){ h = {alto: 12, ancho: 0, r: []}; hojas.push(h); }
+    h.r.push({r, n: i + 1, y: h.alto}); h.alto += r.h + 24; h.ancho = Math.max(h.ancho, r.w);
+  }
+  const out = [];
+  for (const q of hojas){
+    const c = document.createElement("canvas"); c.width = q.ancho + 200; c.height = q.alto;
+    const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
+    x.font = "600 20px sans-serif"; x.textBaseline = "middle";
+    for (const {r, n, y} of q.r){
+      const l = lienzoGris(r, 1); x.drawImage(l, 190, y); l.width = l.height = 0;
+      x.fillStyle = "#0b57a4"; x.fillText("RECORTE_" + n, 12, y + r.h / 2);
+      x.fillStyle = "#c9d3e0"; x.fillRect(0, y + r.h + 11, c.width, 1);
+    }
+    const b = await lienzoABlob(c, "image/jpeg", 0.92); c.width = c.height = 0;
+    if (!b) return null;
+    out.push(b);
+  }
+  return out;
+}
+const aBase64 = b => new Promise((ok, mal) => { const l = new FileReader(); l.onload = () => ok(String(l.result).split(",")[1] || ""); l.onerror = () => mal(l.error); l.readAsDataURL(b); });
+
 // Lee una foto en el teléfono (en la misma fila de espera que las demás lecturas). Devuelve el texto de una
 // lectura limpia, para enviar, y el análisis de la lectura doble (nombres, RUT y folios que se buscarán en ese texto)
-function leerFotoAuto(blob){
-  const p = ocrCola.then(() => leerFotoTexto(blob));
+function leerFotoAuto(blob, conRecortes){
+  const p = ocrCola.then(() => leerFotoTexto(blob, false, conRecortes));
   ocrCola = p.catch(() => {});
   return p;
 }
 // sinGiro: la imagen ya se giró (no se prueba de nuevo). Devuelve además la calidad de la lectura y cuánto se giró
-async function leerFotoTexto(blob, sinGiro){
+async function leerFotoTexto(blob, sinGiro, conRecortes){
   const {im, u} = await cargarImagenBlob(blob);
   const c = document.createElement("canvas");
   try {
@@ -5732,29 +5903,33 @@ async function leerFotoTexto(blob, sinGiro){
     // PDF ya es plana y derecha: se lee tal cual
     const {hoja, cuad} = blob.dePdf ? {hoja: null, cuad: null} : hojaEnImagen(cc, w, h);
     const q = cuad || (hoja && hoja.zona ? cuadDe(0, 0, w, h) : null);
-    const L = await leerHoja({img: im, w, h, casco: hoja && hoja.casco, blanco: hoja && hoja.contorno}, c, q, hoja && hoja.paso, {}, true, {texto: (window.__velo && window.__velo.modoTexto) || MODO_TEXTO});
+    const L = await leerHoja({img: im, w, h, casco: hoja && hoja.casco, blanco: hoja && hoja.contorno}, c, q, hoja && hoja.paso, {}, true, {texto: (window.__velo && window.__velo.modoTexto) || MODO_TEXTO, recortes: conRecortes});
     // La página se leyó mal: ¿está de lado o al revés? Si otro giro se lee claramente mejor, se gira y se lee de nuevo
     if (!sinGiro && Anon.lecturaPobre(L.calidad)){
       const giro = await mejorGiro(im);
       if (giro){
         const cg = lienzoGirado(im, giro, LADO_GIRADA), b = await lienzoABlob(cg, blob.dePdf ? "image/png" : "image/jpeg", 0.95); cg.width = cg.height = 0;
-        if (b){ b.dePdf = blob.dePdf; b.bajaResolucion = blob.bajaResolucion; return Object.assign(await leerFotoTexto(b, true), {girada: giro}); }
+        if (b){ b.dePdf = blob.dePdf; b.bajaResolucion = blob.bajaResolucion; return Object.assign(await leerFotoTexto(b, true, conRecortes), {girada: giro}); }
       }
     }
-    return {texto: L.texto || "", analisis: L.analisis, calidad: L.calidad};
+    return {texto: L.texto || "", analisis: L.analisis, calidad: L.calidad, recortes: L.recortes || [], retenidas: L.retenidas || 0};
   } finally { c.width = c.height = 0; URL.revokeObjectURL(u); }
 }
 // Modo del lector para el texto que se envía (6: un bloque de texto; en las pruebas conserva mejor las fechas y cada
 // rótulo junto a su valor que el modo de texto suelto o el de una columna)
 const MODO_TEXTO = "6";
 // Fotos, PDF o Word de un caso → texto por página, más lo que la lectura doble encontró para ocultar
-async function leerArchivosAuto(archivos, avance){
+async function leerArchivosAuto(archivos, avance, conRecortes){
+  let recortes = [], retenidas = 0;
   const paginas = [], analisis = [], dudosas = [], giradas = []; let fotos = 0, omitidas = 0;
   let bajas = 0;
   const deFoto = async b => {
     if (b && b.bajaResolucion) bajas++; fotos++; avance(paginas.length + 1);
-    const r = await leerFotoAuto(b);
-    paginas.push(r.texto); if (r.analisis) analisis.push(r.analisis);
+    const r = await leerFotoAuto(b, conRecortes), base = (paginas.length + 1) * 1000;
+    // (cada marcador con un número único en el caso; al final se numeran desde 1)
+    for (const x of r.recortes) recortes.push(Object.assign(x, {id: base + x.id}));
+    retenidas += r.retenidas;
+    paginas.push(r.recortes.length ? r.texto.replace(RX_RECORTE, (m, n) => " [RECORTE_" + (base + +n) + "]") : r.texto); if (r.analisis) analisis.push(r.analisis);
     // (páginas que el lector leyó con poca confianza, y las que venían de lado o al revés y se giraron)
     if (Anon.lecturaDudosa(r.calidad)) dudosas.push(paginas.length);
     if (r.girada) giradas.push(paginas.length);
@@ -5789,9 +5964,18 @@ async function leerArchivosAuto(archivos, avance){
     }
     for (const e of Anon.entidadesDe(an)) if (e.tipo === "NOMBRE") nombres.add(e.token);
   }
+  // Los recortes se revisan contra los datos de todas las páginas; el marcador de los descartados se quita
+  if (recortes.length){
+    const antes = recortes.length;
+    if (antes > MAX_RECORTES) recortes = recortes.slice(0, MAX_RECORTES);
+    const ents = analisis.flatMap(an => [...Anon.entidadesDe(an)]);
+    const p = ocrCola.then(() => revisarRecortes(recortes, ents)); ocrCola = p.catch(() => {});
+    recortes = await p.catch(() => []); retenidas += antes - recortes.length;
+    for (let i = 0; i < paginas.length; i++) paginas[i] = String(paginas[i] || "").replace(RX_RECORTE, (m, n) => { const k = recortes.findIndex(r => r.id === +n); return k < 0 ? "" : " [RECORTE_" + (k + 1) + "]"; });
+  }
   const texto = paginas.map((t, i) => (paginas.length > 1 ? "--- Página " + (i + 1) + " ---\n" : "") + String(t || "").trim()).join("\n\n");
   // (escrito: nada se leyó de una foto; si hubo alguna, rigen las reglas de fotos)
-  return {texto, ocultar, nombres: [...nombres], escrito: fotos === 0, paginas: paginas.length, omitidas, bajas, dudosas, giradas};
+  return {texto, ocultar, nombres: [...nombres], escrito: fotos === 0, paginas: paginas.length, omitidas, bajas, dudosas, giradas, recortes, retenidas};
 }
 /* ---------- la cola de casos, guardada en el dispositivo (IndexedDB) ---------- */
 // Si iOS cierra la app (al bloquear el teléfono o al pasar a otra), cada caso sigue donde quedó al volver a abrirla.
@@ -5829,7 +6013,7 @@ async function bdHacer(modo, fn, almacen){
     });
   } catch(e){ return null; }
 }
-const CAMPOS_CASO = ["id", "n", "creado", "terminado", "estado", "prov", "modelo", "tarea", "archivos", "enviado", "respuesta", "truncado", "usado", "mapa", "fechasOcultas", "residuos", "error", "conteo", "registrado", "avisoNitidez", "paginas", "omitidas", "bajas", "dudosas", "giradas"];
+const CAMPOS_CASO = ["id", "n", "creado", "terminado", "estado", "prov", "modelo", "tarea", "archivos", "enviado", "respuesta", "truncado", "usado", "mapa", "fechasOcultas", "residuos", "error", "conteo", "registrado", "avisoNitidez", "paginas", "omitidas", "bajas", "dudosas", "giradas", "retenidas"];
 
 /* ---------- cifrado de los casos guardados (Ley 21.719, art. 14 quinquies a: seudonimización y cifrado) ---------- */
 // Una llave AES-GCM de 256 bits creada en este dispositivo, no exportable (ni la propia página puede leerla), guardada
@@ -5868,6 +6052,7 @@ function guardarCaso(c){
     const datos = {}; for (const x of CAMPOS_CIFRADOS) datos[x] = c[x];
     r.datos = await cifrar(k, new TextEncoder().encode(JSON.stringify(datos)));
     r.archivos = c.archivos ? await Promise.all(c.archivos.map(async a => Object.assign(await cifrar(k, await a.arrayBuffer()), {type: a.type || "", name: a.name || "archivo"}))) : null;
+    r.recortes = c.recortes ? await Promise.all(c.recortes.map(async b => cifrar(k, await b.arrayBuffer()))) : null;
     return bdHacer("readwrite", st => st.put(r));
   });
 }
@@ -5882,6 +6067,7 @@ async function leerCasosBD(){
       const c = Object.assign({}, r, JSON.parse(new TextDecoder().decode(await descifrar(k, r.datos))));
       delete c.datos; delete c.cifrado;
       c.archivos = r.archivos ? await Promise.all(r.archivos.map(async a => new File([await descifrar(k, a)], a.name, {type: a.type}))) : null;
+      c.recortes = r.recortes ? await Promise.all(r.recortes.map(async a => new Blob([await descifrar(k, a)], {type: "image/jpeg"}))) : null;
       out.push(c);
     } catch(e){ borrarCasoBD(r.id); }
   }
@@ -5915,7 +6101,7 @@ async function nuevoCasoAuto(archivos){
 }
 function quitarCaso(c){
   const i = casosAuto.indexOf(c); if (i >= 0) casosAuto.splice(i, 1);
-  (c.urls || []).forEach(u => URL.revokeObjectURL(u)); c.urls = null;
+  (c.urls || []).concat(c.urlsRec || []).forEach(u => URL.revokeObjectURL(u)); c.urls = c.urlsRec = null;
   borrarCasoBD(c.id); aplicarModo(); pintarCasos();
 }
 
@@ -5937,7 +6123,7 @@ async function procesarCaso(c){
       if (!c.archivos || !c.archivos.length) throw {mensaje: "Las fotos de este caso ya no están: sácalas de nuevo.", final: true};
       c.estado = "procesando"; c.error = "";
       const n = c.archivos.length;
-      const lect = await leerArchivosAuto(c.archivos, i => { c.paso = "Leyendo " + (n > 1 ? "la página " + Math.min(i, n) + " de " + n : "la página") + " en el teléfono…"; pintarCasos(); });
+      const lect = await leerArchivosAuto(c.archivos, i => { c.paso = "Leyendo " + (n > 1 ? "la página " + Math.min(i, n) + " de " + n : "la página") + " en el teléfono…"; pintarCasos(); }, admiteRecortes(c.prov));
       if (!lect.texto.replace(/[-\s]|Página \d+/g, "")) throw {mensaje: "No se pudo leer texto en las fotos. Prueba con más luz y la hoja completa en la foto.", final: true};
       c.paso = "Ocultando datos personales y validando…"; pintarCasos();
       const p = Anon.protegerAuto(lect.texto, {fechasSinRotulo: aj.fechasSinRotulo, escrito: lect.escrito, nombres: lect.nombres, ocultar: lect.ocultar, rondas: window.__velo ? window.__velo.rondas : undefined});
@@ -5949,19 +6135,23 @@ async function procesarCaso(c){
         c.archivos = aj.conservarFotos ? c.archivos.filter(a => /^image\//.test(a.type || "")) : null;
         if (c.archivos && !c.archivos.length) c.archivos = null;
       }
+      c.retenidas = lect.retenidas || 0;
+      c.recortes = p.ok && lect.recortes.length ? await armarRecortes(lect.recortes) : null;
+      if (p.ok && !c.recortes) p.cons.salida = p.cons.salida.replace(RX_RECORTE, "");
       c.fechasOcultas = [...p.fechasOcultas];
       c.paginas = lect.paginas; c.omitidas = lect.omitidas || 0; c.bajas = lect.bajas || 0; c.dudosas = lect.dudosas || []; c.giradas = lect.giradas || [];
-      if (p.ok){ c.mapa = Object.assign({}, p.cons.mapa); c.conteo = Object.assign({}, p.cons.conteo); c.enviado = mensajeAuto(p.cons.salida, c.tarea, c.prov !== "compartir", lect.escrito, lect.bajas, lect.dudosas, lect.paginas); }
+      if (p.ok){ c.mapa = Object.assign({}, p.cons.mapa); c.conteo = Object.assign({}, p.cons.conteo); c.enviado = mensajeAuto(p.cons.salida, c.tarea, c.prov !== "compartir", lect.escrito, lect.bajas, lect.dudosas, lect.paginas, !!c.recortes); }
       else { c.estado = "revision"; c.residuos = [...p.residuos].map(r => ({tipo: r.tipo, texto: r.texto})); c.paso = ""; }
     }
     // Compartir: el caso queda listo para que el médico lo comparta con su app de IA (la app no envía nada)
     if (c.estado !== "revision") c.estado = c.prov === "compartir" ? "compartir" : "enviado", c.error = "", c.paso = "";
-    if (c.estado === "enviado" && !c.registrado){ registrarEnvio("automático", destinoDe(c.prov), c.tarea, c.conteo, 0); c.registrado = true; guardarCaso(c); }
+    if (c.estado === "enviado" && !c.registrado){ registrarEnvio("automático", destinoDe(c.prov), c.tarea, c.conteo, (c.recortes || []).length); c.registrado = true; guardarCaso(c); }
     for (let i = 0; c.estado === "enviado"; i++){
       c.paso = "Esperando la respuesta de " + PROV[c.prov].corto + "…" + (i ? " (reintento " + i + " de " + REINTENTOS + ")" : ""); actualizar(c);
       try {
-        const r = await enviarIA(c.prov, c.enviado, c.tarea);
-        c.respuesta = r.texto; c.truncado = !!r.truncado; c.usado = r.usado || ""; c.estado = "listo"; c.paso = "";
+        const r = await enviarIA(c.prov, c.enviado, c.tarea, c.recortes);
+        if (r.sinImagenes) c.recortes = null, c.enviado = sinRecortes(c.enviado);
+        c.respuesta = r.texto.replace(RX_RECORTE, ""); c.truncado = !!r.truncado; c.usado = r.usado || ""; c.estado = "listo"; c.paso = "";
         break;
       } catch(err){
         if (!err || !err.red || i >= REINTENTOS) throw err;
@@ -6049,7 +6239,14 @@ if (window.__velo){
 }
 // Comparte el texto (prompt + caso anonimizado) como archivo .txt con la app que elija el médico (la hoja de compartir
 // del teléfono); sin hoja de compartir, lo copia. El nombre del archivo es genérico: solo el prompt.
-async function compartirTexto(texto, tareaId){
+async function compartirTexto(texto, tareaId, recortes){
+  if (recortes && recortes.length){
+    try {
+      const fs = [new File([texto], "velo-caso.txt", {type: "text/plain"})].concat(recortes.map((b, i) => new File([b], "recortes-" + (i + 1) + ".jpg", {type: "image/jpeg"})));
+      if (navigator.canShare && navigator.canShare({files: fs})){ await navigator.share({files: fs}); return true; }
+    } catch(e){ if (e && e.name === "AbortError") return false; }
+    texto = sinRecortes(texto);
+  }
   const nombre = "velo-" + (Anon.plegar(nombreTarea(tareaId)).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "caso") + ".txt";
   try {
     const f = new File([texto], nombre, {type: "text/plain"});
@@ -6106,6 +6303,11 @@ function pintarCasos(){
         (c.estado === "revision" && c.archivos && c.archivos.length ? '<button class="btn chico" type="button" data-manual="' + esc(c.id) + '">' + (c.confirmarManual ? "Toca otra vez: reemplaza el caso del modo manual" : "Revisar en el modo manual") + "</button>" : "") +
         borrar(c) + "</div>";
     if (c.estado === "listo" && c.pegando) h += '<textarea data-pegada="' + esc(c.id) + '" rows="4" placeholder="Pega aquí la respuesta de la IA">' + esc(c.borrador || "") + '</textarea><div class="fila">' + boton("ver-respuesta", c, "Ver con los datos reales") + "</div>";
+    if (c.recortes && c.recortes.length && c.enviado){
+      if (!c.urlsRec) c.urlsRec = c.recortes.map(b => URL.createObjectURL(b));
+      h += '<details><summary>Líneas mandadas como imagen</summary><div class="fotos-previa">' + c.urlsRec.map(u => '<img src="' + esc(u) + '" alt="Líneas que el lector no leyó bien">').join("") + "</div></details>";
+    }
+    if (c.retenidas && c.enviado) h += '<p class="nota">' + (c.retenidas === 1 ? "1 línea dudosa no se mandó" : c.retenidas + " líneas dudosas no se mandaron") + " como imagen: no se pudo comprobar que fueran seguras (sin datos del paciente y bien alineadas). Revísala" + (c.retenidas === 1 ? "" : "s") + " en el original.</p>";
     if (c.enviado) h += '<details data-ver="' + esc(c.id) + '"' + (c.verEnviado ? " open" : "") + '><summary>Ver lo enviado</summary><pre class="out">' + esc(c.enviado) + "</pre></details>";
     // Las fechas que se ocultaron y por qué (solo aquí, en este teléfono)
     const fo = c.fechasOcultas || [];
@@ -6138,8 +6340,8 @@ $("casos").addEventListener("click", async e => {
   if (d.manual){ pasarAManual(c); return; }
   if (d.word){ bajarWord(Anon.bloquesWord(c.respuesta)[+d.k || 0], c.mapa); return; }
   if ((d.compartir || d.copiarEnviado) && bloqueoInst("app-empresa")){ toast(bloqueoInst("app-empresa")); return; }
-  if (d.compartir){ if (await compartirTexto(c.enviado, c.tarea)){ registrarEnvio("automático", "Compartido (.txt)", c.tarea, c.conteo, 0); if (c.estado === "compartir"){ c.estado = "compartido"; actualizar(c); } } return; }
-  if (d.copiarEnviado){ if (await copiarTexto(c.enviado)){ registrarEnvio("automático", "Copiado", c.tarea, c.conteo, 0); toast("Copiado: pégalo en la app de IA."); if (c.estado === "compartir"){ c.estado = "compartido"; actualizar(c); } } return; }
+  if (d.compartir){ if (await compartirTexto(c.enviado, c.tarea, c.recortes)){ registrarEnvio("automático", "Compartido (.txt)", c.tarea, c.conteo, 0); if (c.estado === "compartir"){ c.estado = "compartido"; actualizar(c); } } return; }
+  if (d.copiarEnviado){ if (await copiarTexto(sinRecortes(c.enviado))){ registrarEnvio("automático", "Copiado", c.tarea, c.conteo, 0); toast("Copiado: pégalo en la app de IA."); if (c.estado === "compartir"){ c.estado = "compartido"; actualizar(c); } } return; }
   if (d.pegar){
     // Primero lo copiado (el teléfono pide permiso para pegar); si no se puede, un cuadro para pegarlo a mano
     let t = "";
